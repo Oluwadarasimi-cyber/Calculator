@@ -1,0 +1,13 @@
+{
+    "cli": {
+        "version": ">= 3.0.0"
+    },
+    "build": {
+        "preview": {
+            "android": {
+                "gradleCommand": ":app:assembleRelease",
+                "artifactPath": "android/app/build/outputs/apk/release/app-release.apk"
+            }
+        }
+    }
+}
