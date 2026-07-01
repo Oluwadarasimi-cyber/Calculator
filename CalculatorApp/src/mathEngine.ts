@@ -1,200 +1,217 @@
 // src/mathEngine.ts
-// Pure TypeScript math engine – no external imports.
-// Supports basic arithmetic, scientific functions (sin, cos, tan, log, sqrt, etc.),
-// parentheses, exponentiation (^), degree‑based trigonometry, and error handling.
-// Result is rounded to 6 decimal places for display.
+// Pure TypeScript math engine – no external imports
+// Supports basic arithmetic, factorial, exponentiation, roots, logs,
+// trigonometric functions (degrees), combinatorics, and utility constants.
 
 type Token =
   | { type: 'number'; value: number }
   | { type: 'operator'; value: string }
   | { type: 'function'; name: string }
-  | { type: 'leftParen' }
-  | { type: 'rightParen' };
+  | { type: 'paren'; value: '(' | ')' }
+  | { type: 'constant'; name: 'π' | 'e' };
 
-const operators: Record<
-  string,
-  { precedence: number; assoc: 'left' | 'right'; fn: (a: number, b: number) => number }
-> = {
-  '+': { precedence: 2, assoc: 'left', fn: (a, b) => a + b },
-  '-': { precedence: 2, assoc: 'left', fn: (a, b) => a - b },
-  '*': { precedence: 3, assoc: 'left', fn: (a, b) => a * b },
-  '/': { precedence: 3, assoc: 'left', fn: (a, b) => a / b },
-  '^': { precedence: 4, assoc: 'right', fn: (a, b) => Math.pow(a, b) },
-};
+const CONSTANTS: Record<string, number> = { π: Math.PI, e: Math.E };
 
-const functions: Record<string, (x: number) => number> = {
-  sin: (x) => Math.sin((x * Math.PI) / 180),   // degrees
-  cos: (x) => Math.cos((x * Math.PI) / 180),
-  tan: (x) => Math.tan((x * Math.PI) / 180),
-  asin: (x) => (Math.asin(x) * 180) / Math.PI,
-  acos: (x) => (Math.acos(x) * 180) / Math.PI,
-  atan: (x) => (Math.atan(x) * 180) / Math.PI,
-  log: (x) => Math.log10(x),
-  ln: (x) => Math.log(x),
-  sqrt: (x) => Math.sqrt(x),
-  abs: (x) => Math.abs(x),
-};
+function isAlpha(ch: string): boolean {
+  return /^[A-Za-z]$/.test(ch);
+}
+function isDigit(ch: string): boolean {
+  return /^[0-9]$/.test(ch);
+}
+function factorial(n: number): number {
+  if (n < 0 || Math.floor(n) !== n) return NaN;
+  let res = 1;
+  for (let i = 2; i <= n; i++) res *= i;
+  return res;
+}
 
+// ---------- Tokenizer -----------------------------------------------------
 function tokenize(expr: string): Token[] {
   const tokens: Token[] = [];
-  const clean = expr.replace(/\s+/g, '');
   let i = 0;
-
-  while (i < clean.length) {
-    const char = clean[i];
-
-    // Number (including decimal)
-    if (/[0-9.]/.test(char)) {
-      let numStr = char;
-      i++;
-      while (i < clean.length && /[0-9.]/.test(clean[i])) {
-        numStr += clean[i];
-        i++;
-      }
-      if (numStr.split('.').length > 2) throw new Error('Invalid number');
+  while (i < expr.length) {
+    const ch = expr[i];
+    if (ch === ' ' || ch === '\t' || ch === '\n') { i++; continue; }
+    // Numbers (including decimal)
+    if (isDigit(ch) || (ch === '.' && i + 1 < expr.length && isDigit(expr[i + 1]))) {
+      let numStr = '';
+      while (i < expr.length && (isDigit(expr[i]) || expr[i] === '.')) { numStr += expr[i]; i++; }
       tokens.push({ type: 'number', value: parseFloat(numStr) });
       continue;
     }
-
     // Parentheses
-    if (char === '(') {
-      tokens.push({ type: 'leftParen' });
-      i++;
-      continue;
-    }
-    if (char === ')') {
-      tokens.push({ type: 'rightParen' });
-      i++;
-      continue;
-    }
-
+    if (ch === '(' || ch === ')') { tokens.push({ type: 'paren', value: ch as '(' | ')' }); i++; continue; }
     // Operators
-    if (operators[char]) {
-      tokens.push({ type: 'operator', value: char });
-      i++;
+    if ('+-*/^!'.includes(ch)) { tokens.push({ type: 'operator', value: ch }); i++; continue; }
+    // Constants π and e
+    if (ch === 'π') { tokens.push({ type: 'constant', name: 'π' }); i++; continue; }
+    if (ch === 'e') { tokens.push({ type: 'constant', name: 'e' }); i++; continue; }
+    // Functions / identifiers
+    if (isAlpha(ch)) {
+      let id = '';
+      while (i < expr.length && (isAlpha(expr[i]) || isDigit(expr[i]))) { id += expr[i]; i++; }
+      const lower = id.toLowerCase();
+      const map: Record<string, string> = {
+        sin: 'sin', cos: 'cos', tan: 'tan', asin: 'asin', acos: 'acos', atan: 'atan',
+        sinh: 'sinh', cosh: 'cosh', tanh: 'tanh', sqrt: 'sqrt', ln: 'ln', log: 'log',
+        npr: 'nPr', ncr: 'nCr', x2: 'x²'
+      };
+      const fnName = map[lower] || lower;
+      tokens.push({ type: 'function', name: fnName });
       continue;
     }
-
-    // Functions / constants (letters)
-    if (/[a-zA-Z]/.test(char)) {
-      let name = char;
-      i++;
-      while (i < clean.length && /[a-zA-Z]/.test(clean[i])) {
-        name += clean[i];
-        i++;
-      }
-      if (functions[name]) {
-        tokens.push({ type: 'function', name });
-      } else if (name === 'π' || name === 'pi') {
-        tokens.push({ type: 'number', value: Math.PI });
-      } else if (name === 'e') {
-        tokens.push({ type: 'number', value: Math.E });
-      } else {
-        throw new Error(`Unknown identifier: ${name}`);
-      }
-      continue;
-    }
-
-    throw new Error(`Unexpected character: ${char}`);
+    // Unknown character – skip
+    i++;
   }
-
   return tokens;
 }
 
-// Shunting‑Yard algorithm → Reverse Polish Notation (RPN)
+// ---------- Shunting‑Yard --------------------------------------------------
+const PRECEDENCE: Record<string, number> = { '!': 5, '^': 4, '*': 3, '/': 3, '+': 2, '-': 2 };
+const RIGHT_ASSOC = new Set(['^']);
+
 function toRPN(tokens: Token[]): Token[] {
   const output: Token[] = [];
-  const opStack: Token[] = [];
-
-  for (const token of tokens) {
-    if (token.type === 'number') {
-      output.push(token);
-    } else if (token.type === 'function') {
-      opStack.push(token);
-    } else if (token.type === 'operator') {
-      while (
-        opStack.length &&
-        (opStack[opStack.length - 1].type === 'operator' ||
-          opStack[opStack.length - 1].type === 'function')
-      ) {
-        const top = opStack[opStack.length - 1];
-        if (
-          (top.type === 'operator' &&
-            ((operators[top.value].precedence > operators[token.value].precedence) ||
-              (operators[top.value].precedence === operators[token.value].precedence &&
-                operators[token.value].assoc === 'left'))) ||
-          top.type === 'function'
-        ) {
-          output.push(opStack.pop()!);
-          continue;
+  const stack: Token[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    switch (t.type) {
+      case 'number':
+      case 'constant':
+        output.push(t);
+        break;
+      case 'function':
+        stack.push(t);
+        break;
+      case 'operator':
+        if (t.value === '(') { stack.push(t); }
+        else if (t.value === ')') {
+          while (stack.length && stack[stack.length - 1].type !== 'paren') {
+            output.push(stack.pop() as Token);
+          }
+          stack.pop(); // remove '('
+          if (stack.length && stack[stack.length - 1].type === 'function') {
+            output.push(stack.pop() as Token);
+          }
+        } else {
+          // handle unary minus (neg) – treat as function
+          if (t.value === '-') {
+            const prev = i === 0 ? null : tokens[i - 1];
+            if (!prev || (prev.type === 'operator' && prev.value !== '!') || (prev.type === 'paren' && prev.value === '(')) {
+              stack.push({ type: 'function', name: 'neg' });
+              continue;
+            }
+          }
+          while (stack.length && stack[stack.length - 1].type === 'operator') {
+            const o2 = (stack[stack.length - 1] as any).value;
+            if ((RIGHT_ASSOC.has(t.value) && PRECEDENCE[t.value] < PRECEDENCE[o2]) ||
+              (!RIGHT_ASSOC.has(t.value) && PRECEDENCE[t.value] <= PRECEDENCE[o2])) {
+              output.push(stack.pop() as Token);
+            } else break;
+          }
+          stack.push(t);
         }
         break;
-      }
-      opStack.push(token);
-    } else if (token.type === 'leftParen') {
-      opStack.push(token);
-    } else if (token.type === 'rightParen') {
-      while (opStack.length && opStack[opStack.length - 1].type !== 'leftParen') {
-        output.push(opStack.pop()!);
-      }
-      if (!opStack.length) throw new Error('Mismatched parentheses');
-      // pop '('
-      opStack.pop();
-      // if function on top, pop it
-      if (opStack.length && opStack[opStack.length - 1].type === 'function') {
-        output.push(opStack.pop()!);
-      }
+      case 'paren':
+        // '(' already handled above, ')' never reaches here
+        break;
     }
   }
-
-  while (opStack.length) {
-    const top = opStack.pop()!;
-    if (top.type === 'leftParen' || top.type === 'rightParen')
-      throw new Error('Mismatched parentheses');
-    output.push(top);
+  while (stack.length) {
+    const op = stack.pop() as Token;
+    if (op.type === 'paren') return [{ type: 'operator', value: 'error' }]; // mismatched
+    output.push(op);
   }
-
   return output;
 }
 
-// Evaluate RPN
-function evalRPN(rpn: Token[]): number {
+// ---------- Evaluator ------------------------------------------------------
+function degToRad(deg: number): number { return (deg * Math.PI) / 180; }
+function evalRPN(rpn: Token[]): number | 'Error' {
   const stack: number[] = [];
-
   for (const token of rpn) {
-    if (token.type === 'number') {
-      stack.push(token.value);
-    } else if (token.type === 'operator') {
-      if (stack.length < 2) throw new Error('Invalid expression');
-      const b = stack.pop()!;
-      const a = stack.pop()!;
-      const result = operators[token.value].fn(a, b);
-      if (!isFinite(result)) throw new Error('Math error');
-      stack.push(result);
+    if (token.type === 'number') { stack.push(token.value); continue; }
+    if (token.type === 'constant') { stack.push(CONSTANTS[token.name]); continue; }
+    if (token.type === 'operator') {
+      const op = token.value;
+      if (op === '!') {
+        const a = stack.pop(); if (a === undefined) return 'Error';
+        const res = factorial(a); if (isNaN(res)) return 'Error';
+        stack.push(res);
+      } else {
+        const b = stack.pop(); const a = stack.pop(); if (a === undefined || b === undefined) return 'Error';
+        let res: number;
+        switch (op) {
+          case '+': res = a + b; break;
+          case '-': res = a - b; break;
+          case '*': res = a * b; break;
+          case '/': if (b === 0) return 'Error'; res = a / b; break;
+          case '^': res = Math.pow(a, b); break;
+          default: return 'Error';
+        }
+        stack.push(res);
+      }
     } else if (token.type === 'function') {
-      if (stack.length < 1) throw new Error('Invalid function usage');
-      const a = stack.pop()!;
-      const result = functions[token.name](a);
-      if (!isFinite(result)) throw new Error('Math error');
-      stack.push(result);
+      const name = token.name;
+      const a = stack.pop(); if (a === undefined) return 'Error';
+      let res: number;
+      switch (name) {
+        case 'neg': res = -a; break;
+        case 'sin': res = Math.sin(degToRad(a)); break;
+        case 'cos': res = Math.cos(degToRad(a)); break;
+        case 'tan': res = Math.tan(degToRad(a)); break;
+        case 'asin': {
+          if (a < -1 || a > 1) return 'Error';
+          res = (Math.asin(a) * 180) / Math.PI;
+          break;
+        }
+        case 'acos': {
+          if (a < -1 || a > 1) return 'Error';
+          res = (Math.acos(a) * 180) / Math.PI;
+          break;
+        }
+        case 'atan': res = (Math.atan(a) * 180) / Math.PI; break;
+        case 'sinh': res = Math.sinh(a); break;
+        case 'cosh': res = Math.cosh(a); break;
+        case 'tanh': res = Math.tanh(a); break;
+        case 'sqrt': if (a < 0) return 'Error'; res = Math.sqrt(a); break;
+        case 'ln': if (a <= 0) return 'Error'; res = Math.log(a); break;
+        case 'log': if (a <= 0) return 'Error'; res = Math.log10(a); break;
+        case 'x²': res = a * a; break;
+        case 'nPr': {
+          const r = stack.pop(); if (r === undefined) return 'Error';
+          if (a < 0 || r < 0 || Math.floor(a) !== a || Math.floor(r) !== r || r > a) return 'Error';
+          res = factorial(a) / factorial(a - r);
+          break;
+        }
+        case 'nCr': {
+          const r = stack.pop(); if (r === undefined) return 'Error';
+          if (a < 0 || r < 0 || Math.floor(a) !== a || Math.floor(r) !== r || r > a) return 'Error';
+          res = factorial(a) / (factorial(r) * factorial(a - r));
+          break;
+        }
+        default: return 'Error';
+      }
+      stack.push(res);
     }
   }
-
-  if (stack.length !== 1) throw new Error('Invalid expression');
-  return stack[0];
+  if (stack.length !== 1) return 'Error';
+  const final = stack[0];
+  if (!isFinite(final)) return 'Error';
+  // Round to 10 significant figures
+  const rounded = Number(final.toPrecision(10));
+  return rounded;
 }
 
-// Public API ---------------------------------------------------------
-
-export function evaluateExpression(expr: string): string {
-  try {
-    const tokens = tokenize(expr);
-    const rpn = toRPN(tokens);
-    const raw = evalRPN(rpn);
-    // Round to 6 decimal places, strip trailing zeros
-    const rounded = Math.round(raw * 1e6) / 1e6;
-    return rounded.toString();
-  } catch (e: any) {
-    return `Error: ${e.message}`;
-  }
+export function evaluateExpression(expr: string): number | string {
+  // Replace display symbols with internal ones
+  const sanitized = expr
+    .replace(/×/g, '*')
+    .replace(/÷/g, '/')
+    .replace(/π/g, 'π')
+    .replace(/e/g, 'e');
+  const tokens = tokenize(sanitized);
+  const rpn = toRPN(tokens);
+  const result = evalRPN(rpn);
+  return result === 'Error' ? 'Error' : result;
 }
